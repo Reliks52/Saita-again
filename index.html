@@ -1250,12 +1250,21 @@ h1 em
 }
 .form-message
 {
-    display:none;
+    display:block;
     margin-top:14px;
     padding:12px;
     background:#e4efdf;
     color:#315b35;
     font-size:13px
+}
+.form-message[hidden]
+{
+    display:none
+}
+.form-message.is-error
+{
+    background:#f8e5dc;
+    color:#8a3525
 }
 .map-placeholder
 {
@@ -3064,7 +3073,8 @@ textarea
        <button class="btn btn-yellow" type="submit">
         Отправить заявку ↗
        </button>
-       <p class="form-legal">После нажатия кнопки заявка будет передана сервису FormSubmit и направлена на электронную почту центра. При первой настройке FormSubmit может запросить подтверждение адреса получателя.</p>
+       <p class="form-message" id="formMessage" role="status" aria-live="polite" hidden></p>
+       <p class="form-legal">Заявка отправляется защищённо через FormSubmit. При первой настройке сервиса может потребоваться подтверждение адреса получателя.</p>
       </form>
      </div>
      <div class="map-placeholder">
@@ -3361,27 +3371,68 @@ function updateCommentCounter() {
 commentInput.addEventListener('input', updateCommentCounter);
 updateCommentCounter();
 
-contactForm.addEventListener('submit', (event) => {
+const formMessage = document.getElementById('formMessage');
+const submitButton = contactForm.querySelector('button[type="submit"]');
+const submitButtonText = 'Отправить заявку ↗';
+
+contactForm.addEventListener('submit', async (event) => {
+    event.preventDefault();
+
     const digits = phoneInput.value.replace(/\D/g, '');
     const nationalDigits = digits.startsWith('7') ? digits.slice(1) : digits;
 
     if (nationalDigits.length !== 10) {
-        event.preventDefault();
         phoneInput.setCustomValidity('Введите полный номер: +7 (999) 999-99-99.');
         phoneInput.reportValidity();
         phoneInput.focus();
         return;
     }
 
-    // Защита от случайного повторного нажатия. Это не заменяет серверный лимит.
-    const submitButton = contactForm.querySelector('button[type="submit"]');
-    if (submitButton) {
-        submitButton.disabled = true;
-        submitButton.textContent = 'Отправка…';
+    if (submitButton.disabled) return;
+
+    submitButton.disabled = true;
+    submitButton.textContent = 'Отправляем…';
+    formMessage.hidden = false;
+    formMessage.classList.remove('is-error');
+    formMessage.textContent = 'Передаём заявку. Пожалуйста, не закрывайте страницу.';
+
+    try {
+        const payload = Object.fromEntries(new FormData(contactForm).entries());
+        const ajaxUrl = contactForm.action.replace(
+            'https://formsubmit.co/',
+            'https://formsubmit.co/ajax/'
+        );
+
+        const response = await fetch(ajaxUrl, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Accept': 'application/json'
+            },
+            body: JSON.stringify(payload)
+        });
+
+        const result = await response.json();
+        // FormSubmit может вернуть HTTP 200 и при ошибке, поэтому проверяем success.
+        if (String(result.success) !== 'true') {
+            throw new Error(result.message || 'Сервис не подтвердил отправку заявки.');
+        }
+
+        formMessage.classList.remove('is-error');
+        formMessage.textContent = 'Спасибо! Заявка отправлена. Мы свяжемся с вами.';
+        contactForm.reset();
+        phoneInput.value = '+7';
+        updateCommentCounter();
+    } catch (error) {
+        formMessage.classList.add('is-error');
+        formMessage.textContent = error.message || 'Не удалось отправить заявку. Проверьте подключение к интернету и попробуйте ещё раз или позвоните нам.';
+    } finally {
+        submitButton.disabled = false;
+        submitButton.textContent = submitButtonText;
     }
 });
 
-// Форма отправляется стандартным POST-запросом в FormSubmit.
+// Отправка выполняется через AJAX: страница не перезагружается.
   </script>
  </body>
 </html>
